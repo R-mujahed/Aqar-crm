@@ -4,7 +4,7 @@ export default function Home() {
   return (
     <main>
       <header className="siteHeader">
-        <a className="brand" href="/">عقار<span>+</span></a>
+        <a className="brand" href="/">تحديث الوحدات العقارية</a>
         <nav><a href="#units">الوحدات</a><a href="#about">عن المنصة</a><a className="adminLink" href="/admin">دخول الإدارة</a></nav>
       </header>
       <section className="hero">
