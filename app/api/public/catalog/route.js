@@ -13,12 +13,27 @@ function preview(){
  return {projects,units,demo:true}
 }
 let auth,expires=0,pending,cache,until=0
+// Best-effort per-instance throttling; edge firewall is needed for global limits.
+const limits=new Map()
+let globalWindow=0,globalPlans=0
+function permit(request,plan){
+ const now=Date.now(),window=Math.floor(now/60000)
+ if(globalWindow!==window){globalWindow=window;globalPlans=0;limits.clear()}
+ const ip=(request.headers.get('x-vercel-forwarded-for')||request.headers.get('x-forwarded-for')||'unknown').split(',')[0].trim().slice(0,80)
+ const key=ip+':'+(plan?'plan':'catalog')
+ const count=limits.get(key)||0
+ if(count>=(plan?12:60)||(!limits.has(key)&&limits.size>=10000)||(plan&&globalPlans>=120))return false
+ limits.set(key,count+1)
+ if(plan)globalPlans++
+ return true
+}
+
 async function read(){
  const e=process.env
  const lookup=e.ZOHO_PROJECT_LOOKUP
  if(!lookup||!/^\w+$/.test(lookup))throw Error()
  if(Date.now()>expires){
- const token=await fetch('https://accounts.zoho.'+(e.ZOHO_DC||'com')+'/oauth/v2/token',{method:'POST',cache:'no-store',redirect:'error',body:new URLSearchParams({client_id:e.ZOHO_CLIENT_ID,client_secret:e.ZOHO_CLIENT_SECRET,refresh_token:e.ZOHO_REFRESH_TOKEN,grant_type:'refresh_token'})})
+ const token=await fetch('https://accounts.zoho.'+(e.ZOHO_DC||'com')+'/oauth/v2/token',{method:'POST',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000),body:new URLSearchParams({client_id:e.ZOHO_CLIENT_ID,client_secret:e.ZOHO_CLIENT_SECRET,refresh_token:e.ZOHO_REFRESH_TOKEN,grant_type:'refresh_token'})})
  auth=await token.json()
  if(!auth.access_token||!/^https:\/\/www\.zohoapis\.(com|eu|in|com\.au|sa|jp|ca|com\.cn)$/.test(auth.api_domain))throw Error()
  expires=Date.now()+3000000
@@ -27,7 +42,7 @@ async function read(){
  let rows=[],next=''
  for(let page=1;page<=500;page++){
  const q=new URLSearchParams({fields:fields.join(','),per_page:'200',...(next?{page_token:next}:{page:String(page)})})
- const r=await fetch(auth.api_domain+'/crm/v8/'+mod+'?'+q,{cache:'no-store',redirect:'error',headers:{Authorization:'Zoho-oauthtoken '+auth.access_token}})
+ const r=await fetch(auth.api_domain+'/crm/v8/'+mod+'?'+q,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Zoho-oauthtoken '+auth.access_token}})
  if(r.status===204)return rows
  if(!r.ok){if(r.status===401)expires=0;throw Error()}
  const d=await r.json()
@@ -41,7 +56,8 @@ async function read(){
  const [ps,us]=await Promise.all([records('Projects1',['Name','Neighborhood_Name']),records('Products',[...fields,lookup,'Floor_Plan'])])
  const str=x=>typeof x==='string'||typeof x==='number'?String(x):''
  const excluded=p=>/تيست|تست|تجريب|test/i.test(str(p.Name).normalize('NFKC').replace(/[\u064b-\u065f\u0640]/g,''))||String(p.id)==='20514000001545167'
- const visible=ps.filter(p=>/^\d+$/.test(p.id)&&str(p.Name).trim()&&!excluded(p))
+ const hidden=new Set((e.ZOHO_HIDDEN_PROJECT_IDS||'').split(',').map(x=>x.trim()))
+ const visible=ps.filter(p=>/^\d+$/.test(p.id)&&str(p.Name).trim()&&!excluded(p)&&!hidden.has(String(p.id)))
  const projects=visible.map(p=>({Name:str(p.Name),Neighborhood_Name:str(p.Neighborhood_Name),key:String(p.id)}))
  const byId=new Map(projects.map(p=>[p.key,p]))
  const units=[],plans=new Map()
@@ -50,10 +66,6 @@ async function read(){
  if(!p)continue
  const item={key:p.key,project:p.Name}
  for(const f of fields)item[f]=['Rooms','field','field3','Unit_Price'].includes(f)?(str(u[f])&&Number.isFinite(+u[f])?+u[f]:null):str(u[f])
- try{
- const url=new URL(str(u.Floor_Plan))
- if(url.protocol==='https:'&&url.hostname===e.ZOHO_PUBLIC_PLAN_HOST&&!url.username&&!url.password)item.plan=url.href
- }catch{}
  const fp=Array.isArray(u.Floor_Plan)?u.Floor_Plan[0]:u.Floor_Plan
  const attachment=fp?.attachment_Id||fp?.attachment_id||fp?.Attachment_Id__s||fp?.id
  if(/^\d+$/.test(u.id)&&/^\d+$/.test(attachment)){
@@ -69,6 +81,8 @@ export async function GET(request){
  try{
  const params=new URL(request?.url||'https://localhost/').searchParams
  const id=params.get('plan')
+ if(id!==null&&!/^\d{1,30}$/.test(id))return new Response(null,{status:404})
+ if(!permit(request,id!==null))return Response.json({error:'Too many requests'},{status:429,headers:{'Retry-After':'60','Cache-Control':'no-store'}})
  const missing=()=>new Response(null,{status:404})
  if(!process.env.ZOHO_REFRESH_TOKEN)return id!==null?missing():Response.json(preview())
  if(Date.now()>until){
@@ -80,8 +94,9 @@ export async function GET(request){
    const attachment=cache.plans.get(id)
    if(!attachment)return missing()
    const url=auth.api_domain+'/crm/v8/Products/'+id+'/actions/download_fields_attachment?fields_attachment_id='+attachment
-   const res=await fetch(url,{headers:{Authorization:'Zoho-oauthtoken '+auth.access_token},redirect:'error',cache:'no-store'})
+   const res=await fetch(url,{headers:{Authorization:'Zoho-oauthtoken '+auth.access_token},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(25000)})
    if(!res.ok||!res.body)return missing()
+   if(Number(res.headers.get('content-length'))>32*1024*1024){await res.body.cancel();return new Response(null,{status:413})}
    const reader=res.body.getReader()
    const chunks=[]
    let size=0
