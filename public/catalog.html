@@ -818,7 +818,37 @@ function createActionButtonsGroup(u){
      const save=link.cloneNode()
      save.textContent='تحميل المخطط';save.download='plan-'+u.Product_Name+'.'+(pdf?'pdf':blob.type.split('/')[1])
      const actions=document.createElement('div');actions.className='card-actions';actions.append(link,save)
-     area.replaceChildren(actions,view)
+     area.replaceChildren(actions)
+     if(!pdf){area.append(view);return}
+     const pages=document.createElement('div')
+     pages.style.cssText='max-height:65dvh;overflow:auto;background:#e2e8f0;padding:6px;margin-top:10px;direction:ltr'
+     pages.textContent='جارٍ تجهيز معاينة PDF…'
+     area.append(pages)
+     let doc
+     try{
+       const base='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/'
+       const lib=await import(base+'legacy/build/pdf.mjs')
+       lib.GlobalWorkerOptions.workerSrc=base+'legacy/build/pdf.worker.mjs'
+       if(controller.signal.aborted)return
+       doc=await lib.getDocument({data:await blob.arrayBuffer(),isEvalSupported:false,cMapUrl:base+'cmaps/',cMapPacked:true,standardFontDataUrl:base+'standard_fonts/'}).promise
+       pages.replaceChildren()
+       for(let n=1;n<=doc.numPages;n++){
+         if(controller.signal.aborted)break
+         const page=await doc.getPage(n)
+         const original=page.getViewport({scale:1})
+         const scale=Math.min(3,2200/Math.max(original.width,original.height),Math.max(1,pages.clientWidth/original.width)*Math.min(devicePixelRatio||1,2))
+         const viewport=page.getViewport({scale})
+         const canvas=document.createElement('canvas')
+         canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)
+         canvas.style.cssText='display:block;width:100%;height:auto;background:white;margin:0 auto 8px'
+         await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
+         if(controller.signal.aborted)break
+         pages.append(canvas)
+         page.cleanup()
+       }
+     }catch(e){
+       if(!controller.signal.aborted)pages.textContent='تعذرت المعاينة داخل الصفحة. استخدم فتح المخطط أو تحميل المخطط أعلاه.'
+     }finally{if(doc)await doc.destroy().catch(()=>{})}
    }catch{
      if(!controller.signal.aborted)area.textContent='تعذّر تحميل المخطط. أغلق النافذة وحاول مرة أخرى.'
    }
