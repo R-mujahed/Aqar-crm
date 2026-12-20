@@ -21,7 +21,7 @@ export default function Home() {
         <UnitsExplorer />
       </section>
       <section id="about" className="aboutSection"><h2>تجربة عقارية أوضح</h2><p>واجهة عامة لاستعراض الوحدات، مع لوحة إدارة منفصلة لحفظ بيانات العملاء والعقود والمدفوعات بشكل خاص.</p></section>
-      <footer>© {new Date().getFullYear()} عقار+ — جميع الحقوق محفوظة</footer>
+      <footer>© {new Date().getFullYear()} تحديث الوحدات العقارية — جميع الحقوق محفوظة</footer>
     </main>
   );
 }
