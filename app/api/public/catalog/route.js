@@ -1,10 +1,14 @@
 export const dynamic='force-dynamic'
 const states=['متاح / Available','محجوز / Reserved','مباع / Sold','متاح إعادة بيع / Available for Resale','مباع إعادة بيع / Resold','تم الإفراغ']
+function publicStatus(value){
+ const label=value.split('/')[0].normalize('NFKC').replace(/[ً-ٰٟـ]/g,'').replace(/[أإآ]/g,'ا').trim().replace(/\s+/g,' ')
+ return /^(?:مفرغ[ةه]?|تم الافراغ|تم افراغها|تم افراغ الوحدة|افراغ)$/.test(label)?'مباع / Sold':value
+}
 function preview(){
  const projects=['أبراج النخيل','فلل المروج','روابي جدة'].map((Name,i)=>({Name,key:String(i),Neighborhood_Name:['الصفا','الروضة','المروة'][i],Project_Status:'تجريبي'}))
  const units=Array.from({length:18},(_,i)=>{
  const p=projects[Math.floor(i/6)]
- return {key:p.key,project:p.Name,Product_Name:'ABC'[+p.key]+'-'+(101+i),Property_Type:p.key==='1'?'فيلا':'شقة',Status:states[[0,1,2,0,3,5,0,2,1,4,0,0,3,1,0,2,5,0][i]],Floor_Number_by_Nature:['الأول','الثاني','الثالث'][i%3],Rooms:3+i%4,field:110+i*5,View:i%2?'خلفية':'أمامية',Direction:i%3?'شمال':'شرق',Unit_Price:510000+i*25000,Apartment_Number_by_Sequence_in_Nature:i+1,Subdivision_Apartment_Number1:101+i}
+ return {key:p.key,project:p.Name,Product_Name:'ABC'[+p.key]+'-'+(101+i),Property_Type:p.key==='1'?'فيلا':'شقة',Status:publicStatus(states[[0,1,2,0,3,5,0,2,1,4,0,0,3,1,0,2,5,0][i]]),Floor_Number_by_Nature:['الأول','الثاني','الثالث'][i%3],Rooms:3+i%4,field:110+i*5,View:i%2?'خلفية':'أمامية',Direction:i%3?'شمال':'شرق',Unit_Price:510000+i*25000,Apartment_Number_by_Sequence_in_Nature:i+1,Subdivision_Apartment_Number1:101+i}
  })
  return {projects,units,demo:true}
 }
@@ -54,6 +58,7 @@ async function read(){
    plans.set(String(u.id),String(attachment))
    item.plan='/api/public/catalog?plan='+u.id
  }
+ item.Status=publicStatus(item.Status)
  units.push(item)
  }
  if(ps.length&&(!projects.length||us.length&&!units.length))throw Error()
