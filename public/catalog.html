@@ -598,6 +598,9 @@ const $=id=>document.getElementById(id)
         return "st-other";
     }
 
+function naturalOrder(a,b){return String(a??'').localeCompare(String(b??''),'ar',{numeric:true,sensitivity:'base'})}
+function projectNumber(name){const m=String(name??'').match(/[-–—]\s*([0-9٠-٩۰-۹]+)\s*$/);return m?Number(m[1].replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776))):Infinity}
+function projectOrder(a,b){return (projectNumber(a)-projectNumber(b))||naturalOrder(a,b)}
     function getFilteredUnits() {
         var fType = document.getElementById("fType").value;
         var fFloor = document.getElementById("fFloor").value;
@@ -642,7 +645,7 @@ const $=id=>document.getElementById(id)
         document.getElementById("fltResaleSold").innerText = cRs;
 
         return baseList.filter(function(u) { return matchesStatusCategory(u, currentStatusFilter); }).sort(function(a, b) {
-            return String(a.Product_Name || "").localeCompare(String(b.Product_Name || ""), undefined, { numeric: true });
+            return projectOrder(a.project,b.project)||naturalOrder(a.Product_Name,b.Product_Name);
         });
     }
 
@@ -848,6 +851,8 @@ async function refresh(){
  const r=await fetch('/api/public/catalog')
  if(!r.ok)throw Error()
  const d=await r.json()
+ d.projects.sort((a,b)=>projectOrder(a.Name,b.Name))
+ d.units.sort((a,b)=>projectOrder(a.project,b.project)||naturalOrder(a.Product_Name,b.Product_Name))
  if(JSON.stringify(data)!==JSON.stringify(d)){data=d;show(selected)}
  $('topCount').textContent=data.demo?'معاينة تجريبية':data.units.length+' وحدة'
  }catch(e){$('topCount').textContent=data?'تعذر التحديث':'تعذر الاتصال';if(!data)$('unitsContainer').innerHTML='<button class="v-btn" onclick="refresh()">إعادة المحاولة</button>';console.error(e)}
