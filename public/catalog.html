@@ -829,7 +829,7 @@ function filterProjects(){
  if(p.key&&!(p.Name+' '+p.Neighborhood_Name).includes($('projSearch').value.trim()))continue
  const b=document.createElement('button')
  b.className='proj-item'+(selected===p.key?' active':'')
- b.textContent=p.Name+' · '+data.units.filter(u=>!p.key||u.key===p.key).length
+ b.textContent=p.Name
  b.onclick=()=>{document.querySelector('.sidebar').classList.remove('open');show(p.key)}
  $('projectsList').append(b)
  }
