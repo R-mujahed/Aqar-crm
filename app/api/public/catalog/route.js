@@ -16,8 +16,7 @@ let auth,expires=0,pending,cache,until=0
 async function read(){
  const e=process.env
  const lookup=e.ZOHO_PROJECT_LOOKUP
- const allowed=(e.ZOHO_PUBLIC_PROJECT_IDS||'').split(',').map(x=>x.trim()).filter(x=>/^\d+$/.test(x))
- if(!lookup||!/^\w+$/.test(lookup)||!allowed.length)throw Error()
+ if(!lookup||!/^\w+$/.test(lookup))throw Error()
  if(Date.now()>expires){
  const token=await fetch('https://accounts.zoho.'+(e.ZOHO_DC||'com')+'/oauth/v2/token',{method:'POST',cache:'no-store',redirect:'error',body:new URLSearchParams({client_id:e.ZOHO_CLIENT_ID,client_secret:e.ZOHO_CLIENT_SECRET,refresh_token:e.ZOHO_REFRESH_TOKEN,grant_type:'refresh_token'})})
  auth=await token.json()
@@ -41,10 +40,13 @@ async function read(){
  const fields=['Product_Name','Property_Type','Status','Floor_Number_by_Nature','Rooms','field','field3','View','Direction','Unit_Price','Apartment_Number_by_Sequence_in_Nature','Subdivision_Apartment_Number1']
  const [ps,us]=await Promise.all([records('Projects1',['Name','Neighborhood_Name','Project_Status']),records('Products',[...fields,lookup,'Floor_Plan'])])
  const str=x=>typeof x==='string'||typeof x==='number'?String(x):''
- const projects=ps.filter(p=>allowed.includes(p.id)).map(p=>({Name:str(p.Name),Neighborhood_Name:str(p.Neighborhood_Name),Project_Status:str(p.Project_Status),key:String(allowed.indexOf(p.id))}))
+ const excluded=p=>/تيست|تست|تجريب|test/i.test(str(p.Name).normalize('NFKC').replace(/[\u064b-\u065f\u0640]/g,''))||String(p.id)==='20514000001545167'
+ const visible=ps.filter(p=>/^\d+$/.test(p.id)&&str(p.Name).trim()&&!excluded(p))
+ const projects=visible.map(p=>({Name:str(p.Name),Neighborhood_Name:str(p.Neighborhood_Name),Project_Status:str(p.Project_Status),key:String(p.id)}))
+ const byId=new Map(projects.map(p=>[p.key,p]))
  const units=[],plans=new Map()
  for(const u of us){
- const p=projects.find(p=>allowed[+p.key]===u[lookup]?.id)
+ const p=byId.get(String(u[lookup]?.id||''))
  if(!p)continue
  const item={key:p.key,project:p.Name}
  for(const f of fields)item[f]=['Rooms','field','field3','Unit_Price'].includes(f)?(str(u[f])&&Number.isFinite(+u[f])?+u[f]:null):str(u[f])
@@ -61,7 +63,6 @@ async function read(){
  item.Status=publicStatus(item.Status)
  units.push(item)
  }
- if(ps.length&&(!projects.length||us.length&&!units.length))throw Error()
  return {projects,units,demo:false,plans}
 }
 export async function GET(request){
@@ -98,6 +99,6 @@ export async function GET(request){
    if(!kind)return new Response(null,{status:415})
    return new Response(bytes,{headers:{'Content-Type':kind[0],'Content-Disposition':(params.has('download')?'attachment':'inline')+'; filename="plan-'+id+'.'+kind[1]+'"','X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'}})
  }
- return Response.json({projects:cache.projects,units:cache.units,demo:false},{headers:{'Cache-Control':'public, s-maxage=60'}})
+ return Response.json({projects:cache.projects,units:cache.units,demo:false},{headers:{'Cache-Control':'no-store'}})
  }catch{return Response.json({error:'Unavailable'},{status:503})}
 }
