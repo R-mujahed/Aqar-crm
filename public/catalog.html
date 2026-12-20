@@ -440,7 +440,6 @@
                 <h1 class="pb-title" id="pName">كافة المشاريع</h1>
                 <div class="pb-meta">
                     <span><strong>الحي:</strong> <span id="pNeighborhood">جميع الأحياء</span></span>
-                    <span><strong>الحالة:</strong> <span id="pStatus">شامل</span></span>
                 </div>
             </div>
 <button class="mobile v-btn" onclick="document.querySelector('.adv-filters').classList.toggle('open')">بحث وفلاتر</button><div class="stats-row" id="statsRow" role="group" aria-label="حالات الوحدات">
@@ -841,7 +840,6 @@ function show(key){
  currentUnits=data.units.filter(u=>!selected||u.key===selected)
  $('pName').textContent=p?.Name||'كافة المشاريع'
  $('pNeighborhood').textContent=p?p.Neighborhood_Name||'—':'جميع الأحياء'
- $('pStatus').textContent=p?p.Project_Status||'—':'شامل'
  document.querySelectorAll('#statsRow .stat-box').forEach(b=>b.querySelector('.stat-num').textContent=currentUnits.filter(u=>matchesStatusCategory(u,b.dataset.filter)).length)
  filterProjects();populateUnitFilterDropdowns();resetUnitFilters()
 }
