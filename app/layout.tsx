@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "برنامج عقاري | Aqar CRM",
-  description: "منصة إدارة وعرض الوحدات العقارية",
+  title: "تحديث الوحدات العقارية",
+  description: "منصة لاستعراض المشاريع والوحدات العقارية وتحديث بياناتها",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
