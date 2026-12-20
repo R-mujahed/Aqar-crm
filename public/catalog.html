@@ -401,7 +401,7 @@
             .mini-stats-bar { grid-column: 1 / -1 !important; }
         }
 
-.mobile{display:none}body{height:100dvh}.main-area,.af-item,.unit-card{min-width:0}button{cursor:pointer}.stats-row{grid-template-columns:repeat(7,1fr)!important}.sidebar{width:176px!important;max-width:none!important}.projects-list button{display:block;width:100%;text-align:right;border:0;background:white;padding:10px!important;color:#334155}.projects-list button.active{background:#1e3a8a;color:white}.mini-stats-bar{overflow:auto;grid-column:2/-1}.view-cards{grid-template-columns:repeat(auto-fill,minmax(min(305px,100%),1fr))}.view-list>div{min-width:1100px}.topbar h2{margin:0}.unit-card,.grid-card{overflow-wrap:anywhere}dialog{width:min(600px,94vw);border:none;border-radius:14px;color:#0f172a}dialog::backdrop{background:#0f172ab0}
+.mobile{display:none}body{height:100dvh}.main-area,.af-item,.unit-card{min-width:0}button{cursor:pointer}.stats-row{grid-template-columns:repeat(7,1fr)!important}.sidebar{width:176px!important;max-width:none!important}.projects-list button{display:block;width:100%;text-align:right;border:0;background:white;padding:10px!important;color:#334155}.projects-list button.active{background:#1e3a8a;color:white}.mini-stats-bar{overflow:auto;grid-column:2/-1}.view-cards{grid-template-columns:repeat(auto-fill,minmax(min(305px,100%),1fr))}.view-list>div{min-width:1100px}.topbar h2{margin:0}.unit-card,.grid-card{overflow-wrap:anywhere}dialog{width:min(1050px,94vw);border:none;border-radius:14px;color:#0f172a}dialog::backdrop{background:#0f172ab0}
 @media(max-width:1100px){.stats-row{grid-template-columns:repeat(4,1fr)!important}.mini-stats-bar{grid-column:1/-1!important}}
 @media(max-width:760px){.mobile{display:block}.sidebar{display:none;position:absolute;top:50px;bottom:0;right:0;width:85vw!important;z-index:4;box-shadow:-6px 8px 24px #10204033}.sidebar.open{display:flex}.topbar{min-height:50px!important;padding:5px 10px!important;gap:6px}.topbar span{font-size:10px!important}.stats-row{grid-template-columns:repeat(2,1fr)!important}.stats-row>:first-child{grid-column:1/-1}.stat-box:not(.mini-stat){display:flex;justify-content:center;align-items:center;gap:8px;min-height:40px}.adv-filters{display:none!important;grid-template-columns:repeat(2,1fr)!important}.adv-filters.open{display:grid!important}.main-area{padding:9px!important}.view-btns span{display:none}.v-btn,.btn-reset,.btn-plan,.af-item input,.af-item select,.sidebar input{min-height:40px;font-size:13px!important}.mini-stats-bar{height:42px!important}.mini-stat{height:34px!important}.project-banner{gap:6px!important}dialog{width:100vw;height:100dvh;max-height:none;max-width:none;border-radius:0}.view-btns{width:100%}.view-btns button{flex:1}.uc-specs{font-size:13px}}
 </style></head><body><div class="topbar"><button class="mobile btn-icon-top" aria-label="المشاريع" onclick="document.querySelector('.sidebar').classList.toggle('open')">☰</button>    <h2>تحديث الوحدات العقارية</h2>
@@ -762,17 +762,51 @@ const $=id=>document.getElementById(id)
         container.appendChild(table);
     }
 
+let planRequest,planBlob
+function releasePlan(){
+ planRequest?.abort()
+ if(planBlob)URL.revokeObjectURL(planBlob)
+ planBlob=null
+ $('spec').replaceChildren()
+}
+$('detail').onclose=releasePlan
 function createActionButtonsGroup(u){
  const b=document.createElement('button')
- b.className='btn-plan';b.textContent='تفاصيل الوحدة'
- b.onclick=()=>{
- $('detail').querySelector('h3').textContent=u.project+' · '+u.Product_Name
- $('spec').replaceChildren();renderCardsView($('spec'),[u])
- $('spec').querySelector('button').remove()
- if(u.plan){
- const link=document.createElement('a');link.href=u.plan;link.target='_blank';link.rel='noopener noreferrer';link.textContent='عرض المخطط وتحميله';link.className='btn-plan';$('spec').append(link)
- }
- $('detail').showModal()
+ b.className='btn-plan';b.textContent='مخطط الوحدة'
+ b.onclick=async()=>{
+   releasePlan()
+   const area=$('spec')
+   $('detail').querySelector('h3').textContent='مخطط الوحدة · '+u.Product_Name+' — '+u.project
+   $('detail').showModal()
+   if(!u.plan){
+     area.textContent=data.demo?'هذه وحدة تجريبية. ستظهر المخططات بعد تفعيل الربط مع زوهو.':'لا يوجد مخطط متاح لهذه الوحدة.'
+     return
+   }
+   const link=document.createElement('a')
+   link.className='btn-plan';link.target='_blank';link.rel='noopener noreferrer'
+   link.href=u.plan
+   link.textContent='فتح المخطط'
+   if(!u.plan.startsWith('/api/')){area.append(link);return}
+   const controller=planRequest=new AbortController()
+   area.textContent='جارٍ تحميل المخطط…'
+   try{
+     const response=await fetch(u.plan,{signal:controller.signal})
+     if(!response.ok)throw Error()
+     const blob=await response.blob()
+     if(controller.signal.aborted)return
+     const pdf=blob.type==='application/pdf'
+     const view=document.createElement(pdf?'iframe':'img')
+     view.title='مخطط الوحدة'
+     view.style.cssText='display:block;width:100%;height:62dvh;object-fit:contain;border:none;margin-top:12px'
+     view.src=planBlob=URL.createObjectURL(blob)
+     link.href=planBlob
+     const save=link.cloneNode()
+     save.textContent='تحميل المخطط';save.download='plan-'+u.Product_Name+'.'+(pdf?'pdf':blob.type.split('/')[1])
+     const actions=document.createElement('div');actions.className='card-actions';actions.append(link,save)
+     area.replaceChildren(actions,view)
+   }catch{
+     if(!controller.signal.aborted)area.textContent='تعذّر تحميل المخطط. أغلق النافذة وحاول مرة أخرى.'
+   }
  }
  return b
 }
