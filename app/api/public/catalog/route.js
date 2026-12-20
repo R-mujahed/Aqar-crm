@@ -1,0 +1,66 @@
+export const dynamic='force-dynamic'
+const states=['متاح / Available','محجوز / Reserved','مباع / Sold','متاح إعادة بيع / Available for Resale','مباع إعادة بيع / Resold','تم الإفراغ']
+function preview(){
+ const projects=['أبراج النخيل','فلل المروج','روابي جدة'].map((Name,i)=>({Name,key:String(i),Neighborhood_Name:['الصفا','الروضة','المروة'][i],Project_Status:'تجريبي'}))
+ const units=Array.from({length:18},(_,i)=>{
+ const p=projects[Math.floor(i/6)]
+ return {key:p.key,project:p.Name,Product_Name:'ABC'[+p.key]+'-'+(101+i),Property_Type:p.key==='1'?'فيلا':'شقة',Status:states[[0,1,2,0,3,5,0,2,1,4,0,0,3,1,0,2,5,0][i]],Floor_Number_by_Nature:['الأول','الثاني','الثالث'][i%3],Rooms:3+i%4,field:110+i*5,View:i%2?'خلفية':'أمامية',Direction:i%3?'شمال':'شرق',Unit_Price:510000+i*25000,Apartment_Number_by_Sequence_in_Nature:i+1,Subdivision_Apartment_Number1:101+i}
+ })
+ return {projects,units,demo:true}
+}
+let auth,expires=0,pending,cache,until=0
+async function read(){
+ const e=process.env
+ const lookup=e.ZOHO_PROJECT_LOOKUP
+ const allowed=(e.ZOHO_PUBLIC_PROJECT_IDS||'').split(',').map(x=>x.trim()).filter(x=>/^\d+$/.test(x))
+ if(!lookup||!/^\w+$/.test(lookup)||!allowed.length)throw Error()
+ if(Date.now()>expires){
+ const token=await fetch('https://accounts.zoho.'+(e.ZOHO_DC||'com')+'/oauth/v2/token',{method:'POST',cache:'no-store',redirect:'error',body:new URLSearchParams({client_id:e.ZOHO_CLIENT_ID,client_secret:e.ZOHO_CLIENT_SECRET,refresh_token:e.ZOHO_REFRESH_TOKEN,grant_type:'refresh_token'})})
+ auth=await token.json()
+ if(!auth.access_token||!/^https:\/\/www\.zohoapis\.(com|eu|in|com\.au|sa|jp|ca|com\.cn)$/.test(auth.api_domain))throw Error()
+ expires=Date.now()+3000000
+ }
+ async function records(mod,fields){
+ let rows=[],next=''
+ for(let page=1;page<=500;page++){
+ const q=new URLSearchParams({fields:fields.join(','),per_page:'200',...(next?{page_token:next}:{page:String(page)})})
+ const r=await fetch(auth.api_domain+'/crm/v8/'+mod+'?'+q,{cache:'no-store',redirect:'error',headers:{Authorization:'Zoho-oauthtoken '+auth.access_token}})
+ if(r.status===204)return rows
+ if(!r.ok){if(r.status===401)expires=0;throw Error()}
+ const d=await r.json()
+ rows.push(...d.data)
+ if(!d.info?.more_records)return rows
+ next=d.info.next_page_token||''
+ }
+ throw Error()
+ }
+ const fields=['Product_Name','Property_Type','Status','Floor_Number_by_Nature','Rooms','field','field3','View','Direction','Unit_Price','Apartment_Number_by_Sequence_in_Nature','Subdivision_Apartment_Number1']
+ const [ps,us]=await Promise.all([records('Projects1',['Name','Neighborhood_Name','Project_Status']),records('Products',[...fields,lookup,'Floor_Plan'])])
+ const str=x=>typeof x==='string'||typeof x==='number'?String(x):''
+ const projects=ps.filter(p=>allowed.includes(p.id)).map(p=>({Name:str(p.Name),Neighborhood_Name:str(p.Neighborhood_Name),Project_Status:str(p.Project_Status),key:String(allowed.indexOf(p.id))}))
+ const units=[]
+ for(const u of us){
+ const p=projects.find(p=>allowed[+p.key]===u[lookup]?.id)
+ if(!p)continue
+ const item={key:p.key,project:p.Name}
+ for(const f of fields)item[f]=['Rooms','field','field3','Unit_Price'].includes(f)?(str(u[f])&&Number.isFinite(+u[f])?+u[f]:null):str(u[f])
+ try{
+ const url=new URL(str(u.Floor_Plan))
+ if(url.protocol==='https:'&&url.hostname===e.ZOHO_PUBLIC_PLAN_HOST&&!url.username&&!url.password)item.plan=url.href
+ }catch{}
+ units.push(item)
+ }
+ if(ps.length&&(!projects.length||us.length&&!units.length))throw Error()
+ return {projects,units,demo:false}
+}
+export async function GET(){
+ try{
+ if(!process.env.ZOHO_REFRESH_TOKEN)return Response.json(preview())
+ if(Date.now()>until){
+ pending??=read().finally(()=>{pending=null})
+ cache=await pending
+ until=Date.now()+60000
+ }
+ return Response.json(cache,{headers:{'Cache-Control':'public, s-maxage=60'}})
+ }catch{return Response.json({error:'Unavailable'},{status:503})}
+}
