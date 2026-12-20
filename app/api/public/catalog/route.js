@@ -5,7 +5,7 @@ function publicStatus(value){
  return /^(?:مفرغ[ةه]?|تم الافراغ|تم افراغها|تم افراغ الوحدة|افراغ)$/.test(label)?'مباع / Sold':value
 }
 function preview(){
- const projects=['أبراج النخيل','فلل المروج','روابي جدة'].map((Name,i)=>({Name,key:String(i),Neighborhood_Name:['الصفا','الروضة','المروة'][i],Project_Status:'تجريبي'}))
+ const projects=['أبراج النخيل','فلل المروج','روابي جدة'].map((Name,i)=>({Name,key:String(i),Neighborhood_Name:['الصفا','الروضة','المروة'][i]}))
  const units=Array.from({length:18},(_,i)=>{
  const p=projects[Math.floor(i/6)]
  return {key:p.key,project:p.Name,Product_Name:'ABC'[+p.key]+'-'+(101+i),Property_Type:p.key==='1'?'فيلا':'شقة',Status:publicStatus(states[[0,1,2,0,3,5,0,2,1,4,0,0,3,1,0,2,5,0][i]]),Floor_Number_by_Nature:['الأول','الثاني','الثالث'][i%3],Rooms:3+i%4,field:110+i*5,View:i%2?'خلفية':'أمامية',Direction:i%3?'شمال':'شرق',Unit_Price:510000+i*25000,Apartment_Number_by_Sequence_in_Nature:i+1,Subdivision_Apartment_Number1:101+i}
@@ -38,11 +38,11 @@ async function read(){
  throw Error()
  }
  const fields=['Product_Name','Property_Type','Status','Floor_Number_by_Nature','Rooms','field','field3','View','Direction','Unit_Price','Apartment_Number_by_Sequence_in_Nature','Subdivision_Apartment_Number1']
- const [ps,us]=await Promise.all([records('Projects1',['Name','Neighborhood_Name','Project_Status']),records('Products',[...fields,lookup,'Floor_Plan'])])
+ const [ps,us]=await Promise.all([records('Projects1',['Name','Neighborhood_Name']),records('Products',[...fields,lookup,'Floor_Plan'])])
  const str=x=>typeof x==='string'||typeof x==='number'?String(x):''
  const excluded=p=>/تيست|تست|تجريب|test/i.test(str(p.Name).normalize('NFKC').replace(/[\u064b-\u065f\u0640]/g,''))||String(p.id)==='20514000001545167'
  const visible=ps.filter(p=>/^\d+$/.test(p.id)&&str(p.Name).trim()&&!excluded(p))
- const projects=visible.map(p=>({Name:str(p.Name),Neighborhood_Name:str(p.Neighborhood_Name),Project_Status:str(p.Project_Status),key:String(p.id)}))
+ const projects=visible.map(p=>({Name:str(p.Name),Neighborhood_Name:str(p.Neighborhood_Name),key:String(p.id)}))
  const byId=new Map(projects.map(p=>[p.key,p]))
  const units=[],plans=new Map()
  for(const u of us){
