@@ -38,7 +38,7 @@ async function read(){
  const [ps,us]=await Promise.all([records('Projects1',['Name','Neighborhood_Name','Project_Status']),records('Products',[...fields,lookup,'Floor_Plan'])])
  const str=x=>typeof x==='string'||typeof x==='number'?String(x):''
  const projects=ps.filter(p=>allowed.includes(p.id)).map(p=>({Name:str(p.Name),Neighborhood_Name:str(p.Neighborhood_Name),Project_Status:str(p.Project_Status),key:String(allowed.indexOf(p.id))}))
- const units=[]
+ const units=[],plans=new Map()
  for(const u of us){
  const p=projects.find(p=>allowed[+p.key]===u[lookup]?.id)
  if(!p)continue
@@ -48,19 +48,51 @@ async function read(){
  const url=new URL(str(u.Floor_Plan))
  if(url.protocol==='https:'&&url.hostname===e.ZOHO_PUBLIC_PLAN_HOST&&!url.username&&!url.password)item.plan=url.href
  }catch{}
+ const fp=Array.isArray(u.Floor_Plan)?u.Floor_Plan[0]:u.Floor_Plan
+ const attachment=fp?.attachment_Id||fp?.attachment_id||fp?.Attachment_Id__s||fp?.id
+ if(/^\d+$/.test(u.id)&&/^\d+$/.test(attachment)){
+   plans.set(String(u.id),String(attachment))
+   item.plan='/api/public/catalog?plan='+u.id
+ }
  units.push(item)
  }
  if(ps.length&&(!projects.length||us.length&&!units.length))throw Error()
- return {projects,units,demo:false}
+ return {projects,units,demo:false,plans}
 }
-export async function GET(){
+export async function GET(request){
  try{
- if(!process.env.ZOHO_REFRESH_TOKEN)return Response.json(preview())
+ const params=new URL(request?.url||'https://localhost/').searchParams
+ const id=params.get('plan')
+ const missing=()=>new Response(null,{status:404})
+ if(!process.env.ZOHO_REFRESH_TOKEN)return id!==null?missing():Response.json(preview())
  if(Date.now()>until){
  pending??=read().finally(()=>{pending=null})
  cache=await pending
  until=Date.now()+60000
  }
- return Response.json(cache,{headers:{'Cache-Control':'public, s-maxage=60'}})
+ if(id!==null){
+   const attachment=cache.plans.get(id)
+   if(!attachment)return missing()
+   const url=auth.api_domain+'/crm/v8/Products/'+id+'/actions/download_fields_attachment?fields_attachment_id='+attachment
+   const res=await fetch(url,{headers:{Authorization:'Zoho-oauthtoken '+auth.access_token},redirect:'error',cache:'no-store'})
+   if(!res.ok||!res.body)return missing()
+   const reader=res.body.getReader()
+   const chunks=[]
+   let size=0
+   while(true){
+     const {done,value}=await reader.read()
+     if(done)break
+     size+=value.length
+     if(size>32*1024*1024){await reader.cancel();return new Response(null,{status:413})}
+     chunks.push(value)
+   }
+   const bytes=Buffer.concat(chunks)
+   const kind=bytes.subarray(0,5).toString()==='%PDF-'?['application/pdf','pdf']:
+     bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a'?['image/png','png']:
+     bytes.subarray(0,3).toString('hex')==='ffd8ff'?['image/jpeg','jpg']:null
+   if(!kind)return new Response(null,{status:415})
+   return new Response(bytes,{headers:{'Content-Type':kind[0],'Content-Disposition':(params.has('download')?'attachment':'inline')+'; filename="plan-'+id+'.'+kind[1]+'"','X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'}})
+ }
+ return Response.json({projects:cache.projects,units:cache.units,demo:false},{headers:{'Cache-Control':'public, s-maxage=60'}})
  }catch{return Response.json({error:'Unavailable'},{status:503})}
 }
