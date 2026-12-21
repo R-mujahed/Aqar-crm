@@ -687,23 +687,23 @@ function projectOrder(a,b){return (projectNumber(a)-projectNumber(b))||naturalOr
             specs.className = "uc-specs";
             addSpecItem(specs, "نوع الوحدة:", u.Property_Type || "-");
             addSpecItem(specs, "الدور:", u.Floor_Number_by_Nature || "-");
-            addSpecItem(specs, "عدد الغرف:", (u.Rooms !== null && u.Rooms !== undefined) ? u.Rooms : "-");
-            addSpecItem(specs, "المساحة:", u.field ? (u.field + " م²") : "-");
+            if(hasField(u,'Rooms')) addSpecItem(specs, "عدد الغرف:", (u.Rooms !== null && u.Rooms !== undefined) ? u.Rooms : "-");
+            if(hasField(u,'field')) addSpecItem(specs, "المساحة:", u.field ? (u.field + " م²") : "-");
             if (u.field3 && parseFloat(u.field3) > 0) addSpecItem(specs, "مساحة السطح:", u.field3 + " م²");
-            addSpecItem(specs, "الإطلالة:", u.View || "-");
-            addSpecItem(specs, "الاتجاه:", u.Direction || "-");
+            if(hasField(u,'View')) addSpecItem(specs, "الإطلالة:", u.View || "-");
+            if(hasField(u,'Direction')) addSpecItem(specs, "الاتجاه:", u.Direction || "-");
             addSpecItem(specs, "رقم التسلسل:", u.Apartment_Number_by_Sequence_in_Nature || "-");
-            addSpecItem(specs, "رقم الفرز:", u.Subdivision_Apartment_Number1 || "-");
+            if(hasField(u,'Subdivision_Apartment_Number1')) addSpecItem(specs, "رقم الفرز:", u.Subdivision_Apartment_Number1 || "-");
 
             var bottomBox = document.createElement("div");
             bottomBox.className = "uc-bottom-panel";
-            bottomBox.innerHTML = '<div class="uc-price">' + fmtMoney(u.Unit_Price) + '</div>';
+            if(hasField(u,'Unit_Price')) bottomBox.innerHTML = '<div class="uc-price">' + fmtMoney(u.Unit_Price) + '</div>';
             var actGrp = createActionButtonsGroup(u, false);
             if (actGrp) bottomBox.appendChild(actGrp);
 
             card.appendChild(top);if(!selected){let label=document.createElement("small");label.textContent=u.project;label.style.cssText="color:#475569;margin-bottom:8px";card.append(label)}
             card.appendChild(specs);
-            card.appendChild(bottomBox);
+            if(bottomBox.childElementCount) card.appendChild(bottomBox);
             container.appendChild(card);
         }
     }
@@ -719,6 +719,8 @@ function projectOrder(a,b){return (projectNumber(a)-projectNumber(b))||naturalOr
                 '<div class="gc-row"><span>الدور:</span><strong>' + escapeHtml(u.Floor_Number_by_Nature || "-") + '</strong></div>' +
                 '<div class="gc-row"><span>المساحة:</span><strong>' + (u.field ? u.field + " م²" : "-") + '</strong></div>' +
                 '<div class="gc-row"><span>السعر:</span><strong style="color:#1e3a8a;direction:ltr;">' + fmtMoney(u.Unit_Price) + '</strong></div></div>';
+            if(!hasField(u,'field'))box.querySelectorAll('.gc-row')[2]?.remove();
+            if(!hasField(u,'Unit_Price'))Array.from(box.querySelectorAll('.gc-row')).find(x=>x.textContent.startsWith('السعر:'))?.remove();
             var actGrp = createActionButtonsGroup(u, false);
             if (actGrp) box.appendChild(actGrp);
             container.appendChild(box);
@@ -750,6 +752,7 @@ function projectOrder(a,b){return (projectNumber(a)-projectNumber(b))||naturalOr
             row.appendChild(actCell);
             wrapper.appendChild(row);
         }
+        compactColumns(wrapper,list,['Product_Name','Property_Type','Status','Floor_Number_by_Nature','Rooms','field','field3','View','Direction','Unit_Price','plan'],false);
         container.appendChild(wrapper);
     }
 
@@ -774,9 +777,23 @@ function projectOrder(a,b){return (projectNumber(a)-projectNumber(b))||naturalOr
             tbody.appendChild(tr);
         }
         table.appendChild(tbody);
+        compactColumns(table,list,['Product_Name','Property_Type','Status','Floor_Number_by_Nature','Rooms','field','field3','View','Direction','Apartment_Number_by_Sequence_in_Nature','Subdivision_Apartment_Number1','Unit_Price','plan'],true);
         container.appendChild(table);
     }
 
+function compactColumns(root,list,keys,table){
+ const visible=keys.map(f=>list.some(u=>f==='plan'?!!u.plan||data.demo:hasField(u,f)));
+ const rows=table?Array.from(root.querySelectorAll('tr')):Array.from(root.children);
+ rows.forEach((row,i)=>{
+  const cells=Array.from(row.children);
+  cells.forEach((cell,j)=>{
+   if(!visible[j])cell.remove();
+   else if(i>0&&!hasField(list[i-1],keys[j])&&!(keys[j]==='plan'&&data.demo))cell.replaceChildren();
+  });
+  if(!table)row.style.gridTemplateColumns='repeat('+visible.filter(Boolean).length+',minmax(0,1fr))';
+ });
+ if(!table)root.style.minWidth=Math.max(420,visible.filter(Boolean).length*105)+'px';
+}
 let planRequest,planBlob
 function releasePlan(){
  planRequest?.abort()
@@ -785,7 +802,9 @@ function releasePlan(){
  $('spec').replaceChildren()
 }
 $('detail').onclose=releasePlan
+function hasField(u,f){return Object.prototype.hasOwnProperty.call(u,f)}
 function createActionButtonsGroup(u){
+ if(!u.plan&&!data.demo)return null;
  const b=document.createElement('button')
  b.className='btn-plan';b.textContent='مخطط الوحدة'
  b.onclick=async()=>{
@@ -872,7 +891,8 @@ function show(key){
  selected=p?.key||''
  currentUnits=data.units.filter(u=>!selected||u.key===selected)
  $('pName').textContent=p?.Name||'كافة المشاريع'
- $('pNeighborhood').textContent=p?p.Neighborhood_Name||'—':'جميع الأحياء'
+ $('pNeighborhood').textContent=p?p.Neighborhood_Name||'':'جميع الأحياء'
+ $('pNeighborhood').parentElement.hidden=!!p&&!p.Neighborhood_Name
  document.querySelectorAll('#statsRow .stat-box').forEach(b=>b.querySelector('.stat-num').textContent=currentUnits.filter(u=>matchesStatusCategory(u,b.dataset.filter)).length)
  filterProjects();populateUnitFilterDropdowns();resetUnitFilters()
 }
