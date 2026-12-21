@@ -53,22 +53,32 @@ async function read(){
  throw Error()
  }
  const fields=['Product_Name','Property_Type','Status','Floor_Number_by_Nature','Rooms','field','field3','View','Direction','Unit_Price','Apartment_Number_by_Sequence_in_Nature','Subdivision_Apartment_Number1']
- const [ps,us]=await Promise.all([records('Projects1',['Name','Neighborhood_Name']),records('Products',[...fields,lookup,'Floor_Plan'])])
+ const [ps,us]=await Promise.all([records('Projects1',['Name','Neighborhood_Name','Web_Publish','Web_Show_Neighborhood','Web_Show_Prices','Web_Show_Plans','Web_Show_Sold','Web_Show_Reserved','Web_Show_Resale']),records('Products',[...fields,lookup,'Floor_Plan','Web_Publish','Web_Show_Price','Web_Show_Plan','Web_Show_Area','Web_Show_Rooms','Web_Show_View','Web_Show_Direction','Web_Show_Subdivision'])])
  const str=x=>typeof x==='string'||typeof x==='number'?String(x):''
  const excluded=p=>/تيست|تست|تجريب|test/i.test(str(p.Name).normalize('NFKC').replace(/[\u064b-\u065f\u0640]/g,''))||String(p.id)==='20514000001545167'
  const hidden=new Set((e.ZOHO_HIDDEN_PROJECT_IDS||'').split(',').map(x=>x.trim()))
- const visible=ps.filter(p=>/^\d+$/.test(p.id)&&str(p.Name).trim()&&!excluded(p)&&!hidden.has(String(p.id)))
- const projects=visible.map(p=>({Name:str(p.Name),Neighborhood_Name:str(p.Neighborhood_Name),key:String(p.id)}))
+ const visible=ps.filter(p=>p.Web_Publish===true&&/^\d+$/.test(p.id)&&str(p.Name).trim()&&!excluded(p)&&!hidden.has(String(p.id)))
+ const projects=visible.map(p=>({Name:str(p.Name),Neighborhood_Name:p.Web_Show_Neighborhood===true?str(p.Neighborhood_Name):'',key:String(p.id)}))
  const byId=new Map(projects.map(p=>[p.key,p]))
+ const policies=new Map(visible.map(p=>[String(p.id),p]))
  const units=[],plans=new Map()
  for(const u of us){
  const p=byId.get(String(u[lookup]?.id||''))
- if(!p)continue
+ if(!p||u.Web_Publish!==true)continue
+ const policy=policies.get(p.key)
+ const status=publicStatus(str(u.Status))
+ const label=status.split('/')[0].normalize('NFKC').replace(/[ً-ٰٟـ]/g,'').trim()
+ if(/إعادة بيع|اعادة بيع|resale|resold/i.test(status)){if(policy.Web_Show_Resale!==true)continue}
+ else if(/مباع|مباعة|sold/i.test(label+' '+status)){if(policy.Web_Show_Sold!==true)continue}
+ else if(/محجوز|reserved/i.test(status)){if(policy.Web_Show_Reserved!==true)continue}
+ else if(!/متاح|available/i.test(status))continue
  const item={key:p.key,project:p.Name}
  for(const f of fields)item[f]=['Rooms','field','field3','Unit_Price'].includes(f)?(str(u[f])&&Number.isFinite(+u[f])?+u[f]:null):str(u[f])
+ const permissions={Unit_Price:policy.Web_Show_Prices===true&&u.Web_Show_Price===true,field:u.Web_Show_Area===true,field3:u.Web_Show_Area===true,Rooms:u.Web_Show_Rooms===true,View:u.Web_Show_View===true,Direction:u.Web_Show_Direction===true,Subdivision_Apartment_Number1:u.Web_Show_Subdivision===true}
+ for(const [f,allowed] of Object.entries(permissions))if(!allowed)delete item[f]
  const fp=Array.isArray(u.Floor_Plan)?u.Floor_Plan[0]:u.Floor_Plan
  const attachment=fp?.attachment_Id||fp?.attachment_id||fp?.Attachment_Id__s||fp?.id
- if(/^\d+$/.test(u.id)&&/^\d+$/.test(attachment)){
+ if(policy.Web_Show_Plans===true&&u.Web_Show_Plan===true&&/^\d+$/.test(u.id)&&/^\d+$/.test(attachment)){
    plans.set(String(u.id),String(attachment))
    item.plan='/api/public/catalog?plan='+u.id
  }
